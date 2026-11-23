@@ -9,7 +9,11 @@ package org.eventb.texteditor.ui.build.ast;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.ecore.EObject;
@@ -70,7 +74,7 @@ public class FormulaTranslator {
 		final String input = predicate.getPredicate();
 
 		if (input != null) {
-			final String translatedInput = RodinKeyboardCore.translate(input);
+			final String translatedInput = translate(input);
 
 			if (!input.equals(translatedInput)) {
 				// replace in emf node
@@ -87,7 +91,7 @@ public class FormulaTranslator {
 		final String input = expression.getExpression();
 
 		if (input != null) {
-			final String translatedInput = RodinKeyboardCore.translate(input);
+			final String translatedInput = translate(input);
 
 			if (!input.equals(translatedInput)) {
 				// replace in emf node
@@ -104,7 +108,7 @@ public class FormulaTranslator {
 		final String input = action.getAction();
 
 		if (input != null) {
-			final String translatedInput = RodinKeyboardCore.translate(input);
+			final String translatedInput = translate(input);
 
 			if (!input.equals(translatedInput)) {
 				// replace in emf node
@@ -233,8 +237,15 @@ public class FormulaTranslator {
 					final char followingChar = offset + length < target
 							.getLength() ? target.getChar(offset + length)
 							: '\n';
+					/*
+					 * A blank or line break after the formula ends the last
+					 * word, unless the user is still typing it.
+					 */
+					final boolean separatorFollows = Character.isWhitespace(followingChar)
+							&& !(focused && cursorOffset == offset + length);
 					final String translated = translateForEditor(
-							replacement.original, followingChar, !focused);
+							replacement.original, followingChar, !focused,
+							separatorFollows);
 					if (translated.length() > length
 							|| translated.equals(replacement.original)) {
 						continue;
@@ -312,26 +323,76 @@ public class FormulaTranslator {
 	 *            the character after the formula in the document
 	 */
 	static String translateForEditor(final String input,
-			final char followingChar, final boolean translateAllBraces) {
-		if (translateAllBraces || !input.contains(EMPTY_SET_BRACES)) {
-			return RodinKeyboardCore.translate(input);
-		}
-
+			final char followingChar, final boolean translateAllBraces,
+			final boolean separatorFollows) {
 		final StringBuilder protectedInput = new StringBuilder(input);
-		int index = input.indexOf(EMPTY_SET_BRACES);
-		while (index >= 0) {
-			final int next = index + EMPTY_SET_BRACES.length();
-			final char following = next < input.length() ? input.charAt(next)
-					: followingChar;
-			if (following == '\n' || following == '\r') {
-				// nothing typed after "{}" yet
-				protectedInput.replace(index, next, PROTECTED_BRACES);
+		if (!translateAllBraces) {
+			int index = input.indexOf(EMPTY_SET_BRACES);
+			while (index >= 0) {
+				final int next = index + EMPTY_SET_BRACES.length();
+				final char following = next < input.length() ? input.charAt(next) : followingChar;
+				if (following == '\n' || following == '\r') {
+					// nothing typed after "{}" yet
+					protectedInput.replace(index, next, PROTECTED_BRACES);
+				}
+				index = input.indexOf(EMPTY_SET_BRACES, next);
 			}
-			index = input.indexOf(EMPTY_SET_BRACES, next);
 		}
 
-		return RodinKeyboardCore.translate(protectedInput.toString()).replace(
-				PROTECTED_BRACES, EMPTY_SET_BRACES);
+		/*
+		 * Formulas do not include the blank after them. The Rodin keyboard
+		 * translates a word like "or" only when something follows it.
+		 */
+		if (separatorFollows) {
+			protectedInput.append(' ');
+		}
+		String result = translate(protectedInput.toString());
+		if (separatorFollows && result.endsWith(" ")) {
+			result = result.substring(0, result.length() - 1);
+		}
+		return result.replace(PROTECTED_BRACES, EMPTY_SET_BRACES);
+	}
+
+	private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}_']+");
+	private static final char FIRST_PLACEHOLDER = '\uF000';
+	private static final char LAST_PLACEHOLDER = '\uF8FF';
+
+	/**
+	 * Like {@link RodinKeyboardCore#translate(String)}, but words that the
+	 * Rodin keyboard does not translate as a whole are hidden from it. The
+	 * Rodin keyboard stops looking for a word like "or" when it finds it
+	 * inside another word first, e.g. in "floor ∈ p or q".
+	 */
+	static String translate(final String input) {
+		final Map<String, Character> placeholders = new HashMap<String, Character>();
+		final StringBuilder protectedInput = new StringBuilder();
+		final Matcher matcher = WORD.matcher(input);
+		int last = 0;
+		while (matcher.find()) {
+			final String word = matcher.group();
+			protectedInput.append(input, last, matcher.start());
+			last = matcher.end();
+
+			Character placeholder = placeholders.get(word);
+			if (placeholder == null
+					&& RodinKeyboardCore.translate(word).equals(word)) {
+				final char next = (char) (FIRST_PLACEHOLDER + placeholders.size());
+				if (next <= LAST_PLACEHOLDER && input.indexOf(next) < 0) {
+					placeholder = next;
+					placeholders.put(word, placeholder);
+				}
+			}
+			protectedInput.append(placeholder != null ? String
+					.valueOf(placeholder) : word);
+		}
+		protectedInput.append(input.substring(last));
+
+		String result = RodinKeyboardCore.translate(protectedInput.toString());
+		for (final Map.Entry<String, Character> entry : placeholders.entrySet()) {
+			result = result.replace(String.valueOf(entry.getValue()),
+					entry.getKey());
+		}
+		return result;
 	}
 
 	private static final class Replacement {
