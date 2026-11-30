@@ -118,6 +118,14 @@ public class DocumentProvider extends FileDocumentProvider {
 			final IEditorInput editorInput, final String encoding)
 			throws CoreException {
 		/*
+		 * Labels with blanks cannot be shown, offer to rename them first.
+		 * This also covers reloading after a change in another editor.
+		 */
+		if (editorInput instanceof IFileEditorInput) {
+			LabelBlankFixer.check(((IFileEditorInput) editorInput).getFile());
+		}
+
+		/*
 		 * We intercept loading from file and replace it with loading from
 		 * RodinDB plus conversion to text (if necessary).
 		 */
