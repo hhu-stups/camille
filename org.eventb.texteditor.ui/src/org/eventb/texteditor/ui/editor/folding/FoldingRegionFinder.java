@@ -119,16 +119,17 @@ public final class FoldingRegionFinder {
 				final int commentEnd = end < 0 ? length : end + 2;
 				comments.add(new int[] { i, commentEnd });
 				i = commentEnd;
+			} else if (c == '@') {
+				// skip labels, they may contain any characters except blanks
+				while (i < length && !Character.isWhitespace(text.charAt(i))) {
+					i++;
+				}
 			} else if (isIdentifierPart(c)) {
 				final int start = i;
 				while (i < length && isIdentifierPart(text.charAt(i))) {
 					i++;
 				}
-				final boolean isLabel = start > 0
-						&& text.charAt(start - 1) == '@';
-				if (!isLabel) {
-					words.add(new Word(text.substring(start, i), start));
-				}
+				words.add(new Word(text.substring(start, i), start));
 			} else {
 				i++;
 			}

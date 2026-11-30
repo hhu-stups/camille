@@ -171,15 +171,24 @@ public final class EventBTokens {
 			} else if (c == '/' && i + 1 < length && text.charAt(i + 1) == '*') {
 				final int end = text.indexOf("*/", i + 2);
 				i = end < 0 ? length : end + 2;
+			} else if (c == '@') {
+				// labels may contain any characters except blanks (inv-1*)
+				final int start = i + 1;
+				i = start;
+				while (i < length && !Character.isWhitespace(text.charAt(i))) {
+					i++;
+				}
+				if (i > start) {
+					tokens.add(new Token(Kind.LABEL, text.substring(start, i),
+							start));
+				}
 			} else if (isIdentifierPart(c)) {
 				final int start = i;
 				while (i < length && isIdentifierPart(text.charAt(i))) {
 					i++;
 				}
-				final boolean isLabel = start > 0
-						&& text.charAt(start - 1) == '@';
-				tokens.add(new Token(isLabel ? Kind.LABEL : Kind.IDENTIFIER,
-						text.substring(start, i), start));
+				tokens.add(new Token(Kind.IDENTIFIER, text.substring(start, i),
+						start));
 			} else {
 				i++;
 			}
