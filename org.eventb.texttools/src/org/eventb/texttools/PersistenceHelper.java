@@ -6,10 +6,12 @@
 
 package org.eventb.texttools;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 
+import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
@@ -53,6 +55,9 @@ import org.eventb.texttools.diffmerge.EventBEObjectMatcher;
 import org.eventb.texttools.model.texttools.TextRange;
 import org.eventb.texttools.diffmerge.EventBMerger;
 import org.eventb.texttools.prettyprint.PrettyPrinter;
+import org.rodinp.core.IRodinFile;
+import org.rodinp.core.RodinCore;
+import org.rodinp.core.RodinDBException;
 
 public class PersistenceHelper {
 
@@ -86,6 +91,14 @@ public class PersistenceHelper {
 				if (file != null && file.exists()) {
 					file.setLocalTimeStamp(textTimestamp);
 				}
+			}
+			/*
+			 * The model is up to date with the saved file (the file system may
+			 * have rounded the time stamp), see loadText()
+			 */
+			final File localFile = getLocalFile(resource);
+			if (localFile != null) {
+				resource.setTimeStamp(localFile.lastModified());
 			}
 		} catch (final IOException e) {
 			throw new CoreException(new Status(IStatus.ERROR,
@@ -299,10 +312,22 @@ public class PersistenceHelper {
 
 	public static String loadText(final Resource resource,
 			final String linebreak) throws IOException {
-		// make sure resource is loaded
-		if (!resource.isLoaded()) {
-			resource.load(Collections.EMPTY_MAP);
+		final File file = getLocalFile(resource);
+		if (file != null) {
+			/*
+			 * Reload the model if the file was changed since it was loaded or saved. The time stamp of the
+			 * text in the cached model cannot decide this: it is renewed whenever the editor merges a text
+			 * into the model. Otherwise an outdated text would be shown again and again after external changes.
+			 */
+			refresh(resource);
+			if (resource.isLoaded() && resource.getTimeStamp() != file.lastModified()) {
+				revertRodinFile(resource);
+				resource.unload();
+			}
 		}
+
+		// make sure resource is loaded
+		load(resource, file);
 
 		// check if we have the most recent text representation
 		if (isTextUptodate(resource)) {
@@ -320,7 +345,7 @@ public class PersistenceHelper {
 		 * unloading+loading makes sure the EMF persistence loads those changes.
 		 */
 		resource.unload();
-		resource.load(Collections.EMPTY_MAP);
+		load(resource, file);
 
 		// pretty-print the machine/context
 		final EventBNamedCommentedComponentElement rootElement = getComponent(resource);
@@ -329,6 +354,68 @@ public class PersistenceHelper {
 		} else {
 			throw new IOException(
 					"Cannot find load Event-B component: No machine/context found");
+		}
+	}
+
+	/**
+	 * @return the file of a resource in the local file system or <code>null</code>
+	 */
+	private static File getLocalFile(final Resource resource) {
+		final IResource file = getIResource(resource);
+		if (file == null || file.getLocation() == null) {
+			return null;
+		}
+		return file.getLocation().toFile();
+	}
+
+	private static void refresh(final Resource resource) {
+		final IResource file = getIResource(resource);
+		try {
+			file.refreshLocal(IResource.DEPTH_ZERO, null);
+		} catch (final CoreException e) {
+			TextToolsPlugin.getDefault().getLog().log(new Status(
+					IStatus.WARNING, TextToolsPlugin.PLUGIN_ID,
+					"Cannot refresh " + file.getFullPath(), e));
+		}
+	}
+
+	/**
+	 * Makes the Rodin database read the changed file again. Normally the
+	 * database notices changes of files itself, but the notification is
+	 * deferred during workspace operations, e.g. when the user replaces the
+	 * editor content after a change by another tool. Changes in the database
+	 * which are not saved yet (by the Rodin editors) are kept.
+	 */
+	private static void revertRodinFile(final Resource resource) {
+		final IResource file = getIResource(resource);
+		final IRodinFile rodinFile = file instanceof IFile ? RodinCore.valueOf((IFile) file) : null;
+		if (rodinFile == null) {
+			return;
+		}
+		try {
+			if (!rodinFile.hasUnsavedChanges()) {
+				rodinFile.revert();
+			}
+		} catch (final RodinDBException e) {
+			TextToolsPlugin.getDefault().getLog().log(new Status(
+					IStatus.WARNING, TextToolsPlugin.PLUGIN_ID,
+					"Cannot reload " + file.getFullPath(), e));
+		}
+	}
+
+	/**
+	 * Loads the resource if it is not loaded and remembers the time stamp of
+	 * the loaded file, which detects later changes of the file by other tools.
+	 *
+	 * @param file the file of the resource, may be <code>null</code>
+	 */
+	private static void load(final Resource resource, final File file) throws IOException {
+		if (!resource.isLoaded()) {
+			final long fileTimestamp = file != null ? file.lastModified() : 0;
+			resource.load(Collections.EMPTY_MAP);
+			if (file != null) {
+				resource.setTimeStamp(fileTimestamp);
+			}
 		}
 	}
 
