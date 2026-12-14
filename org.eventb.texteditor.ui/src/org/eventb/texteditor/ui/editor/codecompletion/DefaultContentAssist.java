@@ -228,7 +228,18 @@ public class DefaultContentAssist extends TemplateCompletionProcessor {
 		return Character.isJavaIdentifierPart(c) || c == '\'';
 	}
 
-	private void computeLabelProposals(final List<ICompletionProposal> proposals) {
+	private void computeLabelProposals(final List<ICompletionProposal> proposals)
+			throws BadLocationException {
+		/*
+		 * the label is already written after the cursor (e.g. "@" typed in
+		 * front of "axm12"): proposing a new label would insert a second one
+		 */
+		final int caret = region.getOffset() + region.getLength();
+		if (caret < document.getLength()
+				&& isIdentifierPart(document.getChar(caret))) {
+			return;
+		}
+
 		final String labelPrefix = StructureAnalyzer.labelPrefixForSection(
 				text, region.getOffset());
 		if (labelPrefix == null) {
