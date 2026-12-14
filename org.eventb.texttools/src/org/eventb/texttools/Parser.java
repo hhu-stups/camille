@@ -10,6 +10,7 @@ import de.be4.eventb.core.parser.BException;
 import de.be4.eventb.core.parser.EventBLexerException;
 import de.be4.eventb.core.parser.EventBParseException;
 import de.be4.eventb.core.parser.EventBParser;
+import de.be4.eventb.core.parser.lexer.LexerException;
 import de.be4.eventb.core.parser.node.Start;
 import de.be4.eventb.core.parser.node.Token;
 import de.be4.eventb.core.parser.parser.ParserException;
@@ -70,6 +71,16 @@ public class Parser {
 						adjustMessage(ex.getLocalizedMessage()),
 						ex.getLastLine() - 1, ex.getLastPos() - 1,
 						lastText != null ? lastText.length() : 1);
+			}
+
+			// e.g. "Unknown token": not an EventBLexerException, but knows its position
+			if (cause instanceof LexerException) {
+				final LexerException ex = (LexerException) cause;
+				if (ex.getLine() > 0 && ex.getPos() > 0) {
+					throw new ParseException(
+							adjustMessage(ex.getLocalizedMessage()),
+							ex.getLine() - 1, ex.getPos() - 1, 1);
+				}
 			}
 
 			if (cause instanceof EventBParseException) {
