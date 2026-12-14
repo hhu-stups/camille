@@ -6,6 +6,7 @@
 
 package org.eventb.texteditor.ui.editor.quickfix;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.core.resources.IFile;
@@ -39,8 +40,11 @@ public class EventBQuickAssistProcessor implements IQuickAssistProcessor {
 			return null;
 		}
 
-		final List<DeclarationQuickFixes.Fix> fixes = DeclarationQuickFixes
-				.compute(document.get(), context.getOffset(), readStructure());
+		// misspelled keywords (CONSTANTS, OPERATIONS) first, then declarations
+		final List<DeclarationQuickFixes.Fix> fixes = new ArrayList<DeclarationQuickFixes.Fix>(
+				KeywordQuickFixes.compute(document.get(), context.getOffset()));
+		fixes.addAll(DeclarationQuickFixes.compute(document.get(),
+				context.getOffset(), readStructure()));
 		if (fixes.isEmpty()) {
 			return null;
 		}
